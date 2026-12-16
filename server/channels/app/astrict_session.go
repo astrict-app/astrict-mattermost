@@ -72,7 +72,7 @@ func (a *App) AstrictSessionFromUserID(
 			return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "user is no longer a project member", http.StatusUnauthorized)
 		}
 		if err != nil {
-			rctx.Logger().Warn("Failed to verify Astrict member", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
+			a.Log().Warn("Failed to verify Astrict member", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
 			return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "Astrict authorization unavailable", http.StatusServiceUnavailable)
 		}
 	}
@@ -86,7 +86,7 @@ func (a *App) AstrictSessionFromUserID(
 				return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "user is not a project member", http.StatusForbidden)
 			}
 			if err != nil {
-				rctx.Logger().Warn("Failed to fetch Astrict member for JIT provisioning", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
+				a.Log().Warn("Failed to fetch Astrict member for JIT provisioning", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
 				return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "Astrict directory unavailable", http.StatusServiceUnavailable)
 			}
 		}
@@ -103,7 +103,7 @@ func (a *App) AstrictSessionFromUserID(
 
 	perms, err := client.GetUserPermissions(ctx, astrictUserID)
 	if err != nil {
-		rctx.Logger().Warn("Failed to fetch Astrict permissions", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
+		a.Log().Warn("Failed to fetch Astrict permissions", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
 		return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "Astrict authorization unavailable", http.StatusServiceUnavailable)
 	}
 
@@ -112,7 +112,7 @@ func (a *App) AstrictSessionFromUserID(
 		if updated, appErr := a.UpdateUserRoles(rctx, user.Id, desiredRoles, false); appErr == nil && updated != nil {
 			user = updated
 		} else if appErr != nil {
-			rctx.Logger().Warn("Failed to sync Mattermost user roles from Astrict", mlog.String("user_id", user.Id), mlog.Err(appErr))
+			a.Log().Warn("Failed to sync Mattermost user roles from Astrict", mlog.String("user_id", user.Id), mlog.Err(appErr))
 		}
 	}
 

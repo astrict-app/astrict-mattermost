@@ -168,6 +168,9 @@ func NewClient(cfg Config) *Client {
 		cfg: cfg,
 		httpClient: &http.Client{
 			Timeout: defaultHTTPTimeout,
+			Transport: &http.Transport{
+				DisableKeepAlives: true,
+			},
 		},
 		cache: make(map[string]cachedPerms),
 	}
@@ -297,15 +300,23 @@ func (c *Client) GetUserPermissions(ctx context.Context, userID string) (map[str
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, out any) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.WorkloadToken)
-	req.Header.Set("Accept", "application/json")
+	var resp *http.Response
+	var err error
+	for attempt := range 2 {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if reqErr != nil {
+			return 0, fmt.Errorf("%w: %v", ErrUnavailable, reqErr)
+		}
+		req.Header.Set("Authorization", "Bearer "+c.cfg.WorkloadToken)
+		req.Header.Set("Accept", "application/json")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
+		resp, err = c.httpClient.Do(req)
+		if err == nil {
+			break
+		}
+		if attempt == 0 && ctx.Err() == nil {
+			continue
+		}
 		return 0, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
