@@ -50,11 +50,7 @@ func (a *App) ReloadConfig() error {
 }
 
 func (a *App) ClientConfig() map[string]string {
-	cfg := a.ch.srv.platform.ClientConfig()
-	if !a.AstrictAuthEnabled() {
-		return cfg
-	}
-	return applyAstrictClientConfig(cfg)
+	return a.ApplyAstrictClientConfig(a.ch.srv.platform.ClientConfig())
 }
 
 func (a *App) ClientConfigHash() string {
@@ -62,19 +58,22 @@ func (a *App) ClientConfigHash() string {
 }
 
 func (a *App) LimitedClientConfig() map[string]string {
-	cfg := a.ch.srv.platform.LimitedClientConfig()
-	if !a.AstrictAuthEnabled() {
-		return cfg
-	}
-	return applyAstrictClientConfig(cfg)
+	return a.ApplyAstrictClientConfig(a.ch.srv.platform.LimitedClientConfig())
 }
 
-func applyAstrictClientConfig(src map[string]string) map[string]string {
+// ApplyAstrictClientConfig injects AstrictAuth flags into a client config map when
+// Astrict Forward Auth is enabled.
+func (a *App) ApplyAstrictClientConfig(src map[string]string) map[string]string {
+	if !a.AstrictAuthEnabled() {
+		return src
+	}
 	out := maps.Clone(src)
 	if out == nil {
 		out = map[string]string{}
 	}
 	out["AstrictAuth"] = "true"
+	out["NoAccounts"] = "false"
+	out["EnableDesktopLandingPage"] = "false"
 	out["EnableSignUpWithEmail"] = "false"
 	out["EnableSignInWithEmail"] = "false"
 	out["EnableSignInWithUsername"] = "false"

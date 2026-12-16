@@ -253,9 +253,9 @@ func updateConfig(c *Context, w http.ResponseWriter, r *http.Request) {
 func getClientConfig(c *Context, w http.ResponseWriter, r *http.Request) {
 	var config map[string]string
 	if c.AppContext.Session().UserId == "" {
-		config = c.App.Srv().Platform().LimitedClientConfigWithComputed()
+		config = c.App.ApplyAstrictClientConfig(c.App.Srv().Platform().LimitedClientConfigWithComputed())
 	} else {
-		config = c.App.Srv().Platform().ClientConfigWithComputed()
+		config = c.App.ApplyAstrictClientConfig(c.App.Srv().Platform().ClientConfigWithComputed())
 	}
 
 	if err := json.NewEncoder(w).Encode(config); err != nil {
