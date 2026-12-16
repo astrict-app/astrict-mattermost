@@ -16,6 +16,7 @@ export type ClientConfig = {
     AndroidMinVersion: string;
     AppDownloadLink: string;
     AppsPluginEnabled: string;
+    AstrictAuth?: string;
     AsymmetricSigningPublicKey: string;
     AvailableLocales: string;
     BannerColor: string;

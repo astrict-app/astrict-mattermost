@@ -34,6 +34,7 @@ const AdminNavbarDropdown = (firstItemFocusProps: Menu.FirstMenuItemProps) => {
     const locale = useSelector(getCurrentLocale);
     const teams = useSelector(getMyTeams);
     const siteName = useSelector((state: GlobalState) => getConfig(state).SiteName);
+    const isAstrictAuth = useSelector((state: GlobalState) => getConfig(state).AstrictAuth === 'true');
     const navigationBlocked = useSelector(getNavigationBlocked);
     const license = useSelector(getLicense);
     const isLicensed = license.IsLicensed === 'true';
@@ -175,17 +176,21 @@ const AdminNavbarDropdown = (firstItemFocusProps: Menu.FirstMenuItemProps) => {
                     />
                 }
             />
-            <Menu.Separator/>
-            <Menu.Item
-                id='adminConsoleLogout'
-                onClick={handleLogout}
-                labels={
-                    <FormattedMessage
-                        id='navbar_dropdown.logout'
-                        defaultMessage='Log Out'
+            {!isAstrictAuth && (
+                <>
+                    <Menu.Separator/>
+                    <Menu.Item
+                        id='adminConsoleLogout'
+                        onClick={handleLogout}
+                        labels={
+                            <FormattedMessage
+                                id='navbar_dropdown.logout'
+                                defaultMessage='Log Out'
+                            />
+                        }
                     />
-                }
-            />
+                </>
+            )}
         </>
     );
 };

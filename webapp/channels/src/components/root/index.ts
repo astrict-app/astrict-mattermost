@@ -49,6 +49,7 @@ function mapStateToProps(state: GlobalState) {
 
     return {
         isConfigLoaded,
+        astrictAuth: config.AstrictAuth === 'true',
         telemetryEnabled: config.DiagnosticsEnabled === 'true',
         noAccounts: config.NoAccounts === 'true',
         telemetryId: config.DiagnosticId,

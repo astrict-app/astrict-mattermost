@@ -34,6 +34,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
 	"github.com/mattermost/mattermost/server/public/shared/timezones"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 	"github.com/mattermost/mattermost/server/v8/channels/app/email"
 	"github.com/mattermost/mattermost/server/v8/channels/app/platform"
 	"github.com/mattermost/mattermost/server/v8/channels/app/properties"
@@ -142,6 +143,9 @@ type Server struct {
 	propertyAccessControlHook *properties.AccessControlHook
 
 	sessionAttributeSchema atomic.Pointer[sessionAttributeSchema]
+
+	astrictAuth       *astrictauth.Client
+	astrictSyncCancel context.CancelFunc
 
 	serviceMux           sync.RWMutex
 	remoteClusterService remotecluster.RemoteClusterServiceIFace
@@ -909,6 +913,7 @@ func (s *Server) Shutdown() {
 	}
 	s.serviceMux.RUnlock()
 
+	s.StopAstrictMemberSync()
 	s.StopHTTPServer()
 	s.stopLocalModeServer()
 	// Push notification hub needs to be shutdown after HTTP server
@@ -1192,6 +1197,7 @@ func (s *Server) Start() error {
 	}
 
 	mlog.Info("Starting Server...")
+	s.StartAstrictMemberSync()
 
 	var handler http.Handler = s.RootRouter
 

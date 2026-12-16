@@ -27,8 +27,24 @@ import (
 	"github.com/mattermost/mattermost/server/v8/channels/utils"
 )
 
+func disableWhenAstrictManaged(next func(*Context, http.ResponseWriter, *http.Request)) func(*Context, http.ResponseWriter, *http.Request) {
+	return func(c *Context, w http.ResponseWriter, r *http.Request) {
+		if c.App.AstrictAuthEnabled() {
+			c.Err = model.NewAppError(
+				"AstrictAuth",
+				"api.user.astrict_managed.app_error",
+				nil,
+				"Authentication and user roles are managed by Astrict",
+				http.StatusForbidden,
+			)
+			return
+		}
+		next(c, w, r)
+	}
+}
+
 func (api *API) InitUser() {
-	api.BaseRoutes.Users.Handle("", api.APIHandler(createUser)).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("", api.APIHandler(disableWhenAstrictManaged(createUser))).Methods(http.MethodPost)
 	api.BaseRoutes.Users.Handle("", api.APISessionRequired(getUsers)).Methods(http.MethodGet)
 	api.BaseRoutes.Users.Handle("/ids", api.APISessionRequired(getUsersByIds)).Methods(http.MethodPost)
 	api.BaseRoutes.Users.Handle("/usernames", api.APISessionRequired(getUsersByNames)).Methods(http.MethodPost)
@@ -46,34 +62,34 @@ func (api *API) InitUser() {
 	api.BaseRoutes.User.Handle("/image", api.APISessionRequired(setDefaultProfileImage)).Methods(http.MethodDelete)
 	api.BaseRoutes.User.Handle("", api.APISessionRequired(updateUser)).Methods(http.MethodPut)
 	api.BaseRoutes.User.Handle("/patch", api.APISessionRequired(patchUser)).Methods(http.MethodPut)
-	api.BaseRoutes.User.Handle("", api.APISessionRequired(deleteUser)).Methods(http.MethodDelete)
-	api.BaseRoutes.User.Handle("/roles", api.APISessionRequired(updateUserRoles)).Methods(http.MethodPut)
-	api.BaseRoutes.User.Handle("/active", api.APISessionRequired(updateUserActive)).Methods(http.MethodPut)
-	api.BaseRoutes.User.Handle("/password", api.APISessionRequired(updatePassword)).Methods(http.MethodPut)
-	api.BaseRoutes.User.Handle("/promote", api.APISessionRequired(promoteGuestToUser)).Methods(http.MethodPost)
-	api.BaseRoutes.User.Handle("/demote", api.APISessionRequired(demoteUserToGuest)).Methods(http.MethodPost)
+	api.BaseRoutes.User.Handle("", api.APISessionRequired(disableWhenAstrictManaged(deleteUser))).Methods(http.MethodDelete)
+	api.BaseRoutes.User.Handle("/roles", api.APISessionRequired(disableWhenAstrictManaged(updateUserRoles))).Methods(http.MethodPut)
+	api.BaseRoutes.User.Handle("/active", api.APISessionRequired(disableWhenAstrictManaged(updateUserActive))).Methods(http.MethodPut)
+	api.BaseRoutes.User.Handle("/password", api.APISessionRequired(disableWhenAstrictManaged(updatePassword))).Methods(http.MethodPut)
+	api.BaseRoutes.User.Handle("/promote", api.APISessionRequired(disableWhenAstrictManaged(promoteGuestToUser))).Methods(http.MethodPost)
+	api.BaseRoutes.User.Handle("/demote", api.APISessionRequired(disableWhenAstrictManaged(demoteUserToGuest))).Methods(http.MethodPost)
 	api.BaseRoutes.User.Handle("/convert_to_bot", api.APISessionRequired(convertUserToBot)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/password/reset", api.APIHandler(resetPassword)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/password/reset/send", api.APIHandler(sendPasswordReset)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/email/verify", api.APIHandler(verifyUserEmail)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/email/verify/send", api.APIHandler(sendVerificationEmail)).Methods(http.MethodPost)
-	api.BaseRoutes.User.Handle("/email/verify/member", api.APISessionRequired(verifyUserEmailWithoutToken)).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/password/reset", api.APIHandler(disableWhenAstrictManaged(resetPassword))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/password/reset/send", api.APIHandler(disableWhenAstrictManaged(sendPasswordReset))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/email/verify", api.APIHandler(disableWhenAstrictManaged(verifyUserEmail))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/email/verify/send", api.APIHandler(disableWhenAstrictManaged(sendVerificationEmail))).Methods(http.MethodPost)
+	api.BaseRoutes.User.Handle("/email/verify/member", api.APISessionRequired(disableWhenAstrictManaged(verifyUserEmailWithoutToken))).Methods(http.MethodPost)
 	api.BaseRoutes.User.Handle("/terms_of_service", api.APISessionRequired(saveUserTermsOfService)).Methods(http.MethodPost)
 	api.BaseRoutes.User.Handle("/terms_of_service", api.APISessionRequired(getUserTermsOfService)).Methods(http.MethodGet)
-	api.BaseRoutes.User.Handle("/reset_failed_attempts", api.APISessionRequired(resetPasswordFailedAttempts)).Methods(http.MethodPost)
+	api.BaseRoutes.User.Handle("/reset_failed_attempts", api.APISessionRequired(disableWhenAstrictManaged(resetPasswordFailedAttempts))).Methods(http.MethodPost)
 
-	api.BaseRoutes.User.Handle("/auth", api.APISessionRequired(updateUserAuth)).Methods(http.MethodPut)
+	api.BaseRoutes.User.Handle("/auth", api.APISessionRequired(disableWhenAstrictManaged(updateUserAuth))).Methods(http.MethodPut)
 
-	api.BaseRoutes.User.Handle("/mfa", api.APISessionRequiredMfa(updateUserMfa)).Methods(http.MethodPut)
-	api.BaseRoutes.User.Handle("/mfa/generate", api.APISessionRequiredMfa(generateMfaSecret)).Methods(http.MethodPost)
+	api.BaseRoutes.User.Handle("/mfa", api.APISessionRequiredMfa(disableWhenAstrictManaged(updateUserMfa))).Methods(http.MethodPut)
+	api.BaseRoutes.User.Handle("/mfa/generate", api.APISessionRequiredMfa(disableWhenAstrictManaged(generateMfaSecret))).Methods(http.MethodPost)
 
-	api.BaseRoutes.Users.Handle("/login", api.RateLimitedHandler(api.APIHandler(login), model.RateLimitSettings{PerSec: new(5), MaxBurst: new(10)})).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/login/sso/code-exchange", api.APIHandler(loginSSOCodeExchange)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/login/desktop_token", api.RateLimitedHandler(api.APIHandler(loginWithDesktopToken), model.RateLimitSettings{PerSec: new(2), MaxBurst: new(1)})).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/login/switch", api.APIHandler(switchAccountType)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/login/cws", api.APIHandlerTrustRequester(loginCWS)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/login/type", api.APIHandler(getLoginType)).Methods(http.MethodPost)
-	api.BaseRoutes.Users.Handle("/logout", api.APIHandler(logout)).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login", api.RateLimitedHandler(api.APIHandler(disableWhenAstrictManaged(login)), model.RateLimitSettings{PerSec: new(5), MaxBurst: new(10)})).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login/sso/code-exchange", api.APIHandler(disableWhenAstrictManaged(loginSSOCodeExchange))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login/desktop_token", api.RateLimitedHandler(api.APIHandler(disableWhenAstrictManaged(loginWithDesktopToken)), model.RateLimitSettings{PerSec: new(2), MaxBurst: new(1)})).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login/switch", api.APIHandler(disableWhenAstrictManaged(switchAccountType))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login/cws", api.APIHandlerTrustRequester(disableWhenAstrictManaged(loginCWS))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/login/type", api.APIHandler(disableWhenAstrictManaged(getLoginType))).Methods(http.MethodPost)
+	api.BaseRoutes.Users.Handle("/logout", api.APIHandler(disableWhenAstrictManaged(logout))).Methods(http.MethodPost)
 
 	api.BaseRoutes.UserByUsername.Handle("", api.APISessionRequired(getUserByUsername)).Methods(http.MethodGet)
 	api.BaseRoutes.UserByEmail.Handle("", api.APISessionRequired(getUserByEmail)).Methods(http.MethodGet)

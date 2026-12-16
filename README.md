@@ -1,3 +1,11 @@
+# Astrict Mattermost
+
+> **Astrict Fork (Team Edition, AGPLv3):** This is an open-source fork of Mattermost Team Edition (`v12.2.0`) pre-wired for **Astrict Forward Auth** and **Astrict Project Authorization (`access.yaml`)**.
+>
+> See **[`ASTRICT.md`](./ASTRICT.md)** for the `astrict.yaml` & `access.yaml` templates, permission mapping, known limitations (including skipped `/hooks`), and missing Astrict platform features.
+
+---
+
 # [![Mattermost logo](https://user-images.githubusercontent.com/7205829/137170381-fe86eef0-bccc-4fdd-8e92-b258884ebdd7.png)](https://mattermost.com)
 
 [Mattermost](https://mattermost.com) is an open core, self-hosted collaboration platform that offers chat, workflow automation, voice calling, screen sharing, and AI integration. This repo is the primary source for core development on the Mattermost platform; it's written in Go and React, runs as a single Linux binary, and relies on PostgreSQL. A new compiled version is released under an MIT license every month on the 16th.

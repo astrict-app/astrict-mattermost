@@ -449,7 +449,10 @@ const AdminDefinition: AdminDefinitionType = {
                 url: 'user_management/users',
                 title: defineMessage({id: 'admin.sidebar.users', defaultMessage: 'Users'}),
                 searchableStrings: systemUsersSearchableStrings,
-                isHidden: it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.USERS)),
+                isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
+                    it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.USERS)),
+                ),
                 schema: {
                     id: 'SystemUsers',
                     component: SystemUsers,
@@ -457,7 +460,10 @@ const AdminDefinition: AdminDefinitionType = {
             },
             system_user_detail: {
                 url: `user_management/user/:user_id(${ID_PATH_PATTERN})`,
-                isHidden: it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.USERS)),
+                isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
+                    it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.USERS)),
+                ),
                 schema: {
                     id: 'SystemUserDetail',
                     component: SystemUserDetail,
@@ -548,7 +554,10 @@ const AdminDefinition: AdminDefinitionType = {
             },
             systemScheme: {
                 url: 'user_management/permissions/system_scheme',
-                isHidden: it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
+                    it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                ),
                 isDisabled: it.not(it.userHasWritePermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
                 schema: {
                     id: 'PermissionSystemScheme',
@@ -557,7 +566,10 @@ const AdminDefinition: AdminDefinitionType = {
             },
             teamSchemeDetail: {
                 url: `user_management/permissions/team_override_scheme/:scheme_id(${ID_PATH_PATTERN})`,
-                isHidden: it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
+                    it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                ),
                 isDisabled: it.not(it.userHasWritePermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
                 schema: {
                     id: 'PermissionSystemScheme',
@@ -566,7 +578,10 @@ const AdminDefinition: AdminDefinitionType = {
             },
             teamScheme: {
                 url: 'user_management/permissions/team_override_scheme',
-                isHidden: it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
+                    it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
+                ),
                 isDisabled: it.not(it.userHasWritePermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
                 schema: {
                     id: 'PermissionSystemScheme',
@@ -578,6 +593,7 @@ const AdminDefinition: AdminDefinitionType = {
                 title: defineMessage({id: 'admin.sidebar.permissions', defaultMessage: 'Permissions'}),
                 searchableStrings: PermissionSchemeSearchableStrings,
                 isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
                     it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
                 ),
                 isDisabled: it.not(it.userHasWritePermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.PERMISSIONS)),
@@ -589,6 +605,7 @@ const AdminDefinition: AdminDefinitionType = {
             system_role: {
                 url: `user_management/system_roles/:role_id(${ID_PATH_PATTERN})`,
                 isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
                     it.not(it.licensedForFeature('LDAPGroups')),
                     it.licensedForSku(LicenseSkus.Entry),
                     it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.SYSTEM_ROLES)),
@@ -603,6 +620,7 @@ const AdminDefinition: AdminDefinitionType = {
                 url: 'user_management/system_roles',
                 title: defineMessage({id: 'admin.sidebar.systemRoles', defaultMessage: 'Delegated Granular Administration'}),
                 isHidden: it.any(
+                    it.clientConfigIsTrue('AstrictAuth'),
                     it.not(it.licensedForFeature('LDAPGroups')),
                     it.licensedForSku(LicenseSkus.Entry),
                     it.not(it.userHasReadPermissionOnResource(RESOURCE_KEYS.USER_MANAGEMENT.SYSTEM_ROLES)),
@@ -4505,7 +4523,10 @@ const AdminDefinition: AdminDefinitionType = {
             />
         ),
         sectionTitle: defineMessage({id: 'admin.sidebar.authentication', defaultMessage: 'Authentication'}),
-        isHidden: it.not(it.userHasReadPermissionOnSomeResources(RESOURCE_KEYS.AUTHENTICATION)),
+        isHidden: it.any(
+            it.clientConfigIsTrue('AstrictAuth'),
+            it.not(it.userHasReadPermissionOnSomeResources(RESOURCE_KEYS.AUTHENTICATION)),
+        ),
         subsections: {
             signup: {
                 url: 'authentication/signup',

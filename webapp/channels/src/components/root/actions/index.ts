@@ -48,8 +48,9 @@ export function loadConfigAndMe(): ThunkActionFunc<Promise<{isLoaded: boolean; i
             };
         }
 
-        // Return early if user is not logged in
-        if (!doesCookieContainsMMUserId()) {
+        // Return early if user is not logged in (unless Astrict Forward Auth manages the session)
+        const isAstrictAuth = getState().entities.general.config?.AstrictAuth === 'true';
+        if (!isAstrictAuth && !doesCookieContainsMMUserId()) {
             return {
                 isLoaded: true,
                 isMeRequested: false,

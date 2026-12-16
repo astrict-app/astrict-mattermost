@@ -46,6 +46,7 @@ describe('components/Root', () => {
 
     const baseProps: Props = {
         isConfigLoaded: true,
+        astrictAuth: false,
         telemetryEnabled: true,
         noAccounts: false,
         telemetryId: '1234ab',

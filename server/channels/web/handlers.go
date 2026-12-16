@@ -22,6 +22,7 @@ import (
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
 	"github.com/mattermost/mattermost/server/v8/channels/app"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 	"github.com/mattermost/mattermost/server/v8/channels/utils"
 )
 
@@ -255,61 +256,88 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	token, tokenLocation := app.ParseAuthTokenFromRequest(r)
-
-	if token != "" && tokenLocation != app.TokenLocationCloudHeader && tokenLocation != app.TokenLocationRemoteClusterHeader {
-		session, err := c.App.GetSession(token)
-
-		if err != nil {
-			c.Logger.Info("Invalid session", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
-			if err.StatusCode == http.StatusInternalServerError {
-				c.Err = err
-			} else if h.RequireSession {
-				c.RemoveSessionCookie(w, r)
-				c.Err = model.NewAppError("ServeHTTP", "api.context.session_expired.app_error", nil, "token_sha256="+tokenDigest(token), http.StatusUnauthorized)
-			}
-		} else if !session.IsOAuth && tokenLocation == app.TokenLocationQueryString {
-			c.Err = model.NewAppError("ServeHTTP", "api.context.token_provided.app_error", nil, "token_sha256="+tokenDigest(token), http.StatusUnauthorized)
-		} else {
-			c.AppContext = c.AppContext.WithSession(session)
-		}
-
-		// Rate limit by UserID
-		if c.App.Srv().RateLimiter != nil {
-			rateLimitExceeded = c.App.Srv().RateLimiter.UserIdRateLimit(r.Context(), c.AppContext.Session().UserId, w)
-			if rateLimitExceeded {
-				return
-			}
-		}
-
-		csrfChecked, csrfPassed := h.checkCSRFToken(c, r, tokenLocation, session)
-		if csrfChecked && !csrfPassed {
-			c.AppContext = c.AppContext.WithSession(&model.Session{})
-			c.RemoveSessionCookie(w, r)
-			c.Err = model.NewAppError("ServeHTTP", "api.context.session_expired.app_error", nil, "token_sha256="+tokenDigest(token)+" Appears to be a CSRF attempt", http.StatusUnauthorized)
-		}
-	} else if token != "" && c.App.Channels().License().IsCloud() && tokenLocation == app.TokenLocationCloudHeader {
-		// Check to see if this provided token matches our CWS Token
-		session, err := c.App.GetCloudSession(token)
-		if err != nil {
-			c.Logger.Warn("Invalid CWS token", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
-			c.Err = err
-		} else {
-			c.AppContext = c.AppContext.WithSession(session)
-		}
-	} else if token != "" && c.App.Channels().License() != nil && c.App.Channels().License().HasRemoteClusterService() && tokenLocation == app.TokenLocationRemoteClusterHeader {
-		// Get the remote cluster
-		if remoteId := c.GetRemoteID(r); remoteId == "" {
-			c.Logger.Warn("Missing remote cluster id") //
-			c.Err = model.NewAppError("ServeHTTP", "api.context.remote_id_missing.app_error", nil, "", http.StatusUnauthorized)
-		} else {
-			// Check the token is correct for the remote cluster id.
-			session, err := c.App.GetRemoteClusterSession(token, remoteId)
+	if c.App.AstrictAuthEnabled() {
+		authType := strings.TrimSpace(r.Header.Get(astrictauth.HeaderAuthType))
+		astrictUserID := strings.TrimSpace(r.Header.Get(astrictauth.HeaderUserID))
+		if authType == "session" && astrictUserID != "" {
+			session, err := c.App.AstrictSessionFromUserID(
+				c.AppContext,
+				astrictUserID,
+				r.Header.Get(astrictauth.HeaderSessionID),
+				false,
+			)
 			if err != nil {
-				c.Logger.Warn("Invalid remote cluster token", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
+				c.Logger.Warn("Astrict session resolution failed", mlog.String("astrict_user_id", astrictUserID), mlog.Err(err))
+				if err.StatusCode >= http.StatusInternalServerError || h.RequireSession {
+					c.Err = err
+				}
+			} else {
+				c.AppContext = c.AppContext.WithSession(session)
+				if c.App.Srv().RateLimiter != nil {
+					rateLimitExceeded = c.App.Srv().RateLimiter.UserIdRateLimit(r.Context(), c.AppContext.Session().UserId, w)
+					if rateLimitExceeded {
+						return
+					}
+				}
+			}
+		}
+	} else {
+		token, tokenLocation := app.ParseAuthTokenFromRequest(r)
+
+		if token != "" && tokenLocation != app.TokenLocationCloudHeader && tokenLocation != app.TokenLocationRemoteClusterHeader {
+			session, err := c.App.GetSession(token)
+
+			if err != nil {
+				c.Logger.Info("Invalid session", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
+				if err.StatusCode == http.StatusInternalServerError {
+					c.Err = err
+				} else if h.RequireSession {
+					c.RemoveSessionCookie(w, r)
+					c.Err = model.NewAppError("ServeHTTP", "api.context.session_expired.app_error", nil, "token_sha256="+tokenDigest(token), http.StatusUnauthorized)
+				}
+			} else if !session.IsOAuth && tokenLocation == app.TokenLocationQueryString {
+				c.Err = model.NewAppError("ServeHTTP", "api.context.token_provided.app_error", nil, "token_sha256="+tokenDigest(token), http.StatusUnauthorized)
+			} else {
+				c.AppContext = c.AppContext.WithSession(session)
+			}
+
+			// Rate limit by UserID
+			if c.App.Srv().RateLimiter != nil {
+				rateLimitExceeded = c.App.Srv().RateLimiter.UserIdRateLimit(r.Context(), c.AppContext.Session().UserId, w)
+				if rateLimitExceeded {
+					return
+				}
+			}
+
+			csrfChecked, csrfPassed := h.checkCSRFToken(c, r, tokenLocation, session)
+			if csrfChecked && !csrfPassed {
+				c.AppContext = c.AppContext.WithSession(&model.Session{})
+				c.RemoveSessionCookie(w, r)
+				c.Err = model.NewAppError("ServeHTTP", "api.context.session_expired.app_error", nil, "token_sha256="+tokenDigest(token)+" Appears to be a CSRF attempt", http.StatusUnauthorized)
+			}
+		} else if token != "" && c.App.Channels().License().IsCloud() && tokenLocation == app.TokenLocationCloudHeader {
+			// Check to see if this provided token matches our CWS Token
+			session, err := c.App.GetCloudSession(token)
+			if err != nil {
+				c.Logger.Warn("Invalid CWS token", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
 				c.Err = err
 			} else {
 				c.AppContext = c.AppContext.WithSession(session)
+			}
+		} else if token != "" && c.App.Channels().License() != nil && c.App.Channels().License().HasRemoteClusterService() && tokenLocation == app.TokenLocationRemoteClusterHeader {
+			// Get the remote cluster
+			if remoteId := c.GetRemoteID(r); remoteId == "" {
+				c.Logger.Warn("Missing remote cluster id") //
+				c.Err = model.NewAppError("ServeHTTP", "api.context.remote_id_missing.app_error", nil, "", http.StatusUnauthorized)
+			} else {
+				// Check the token is correct for the remote cluster id.
+				session, err := c.App.GetRemoteClusterSession(token, remoteId)
+				if err != nil {
+					c.Logger.Warn("Invalid remote cluster token", mlog.String("error", strings.ReplaceAll(err.Error(), token, tokenDigest(token))))
+					c.Err = err
+				} else {
+					c.AppContext = c.AppContext.WithSession(session)
+				}
 			}
 		}
 	}

@@ -13,11 +13,23 @@ import (
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 )
+
+func (a *App) astrictPermissionDecision(session model.Session, permission *model.Permission) (allowed bool, handled bool) {
+	if !a.AstrictAuthEnabled() || session.Props == nil || session.Props[astrictauth.SessionPropUserID] == "" {
+		return false, false
+	}
+	perms := astrictauth.ParsePermissions(session.Props[astrictauth.SessionPropPermissions])
+	return astrictauth.AllowsPermission(perms, permission.Id)
+}
 
 func (a *App) SessionHasPermissionTo(session model.Session, permission *model.Permission) bool {
 	if session.IsUnrestricted() {
 		return true
+	}
+	if allowed, handled := a.astrictPermissionDecision(session, permission); handled {
+		return allowed
 	}
 	return a.RolesGrantPermission(session.GetUserRoles(), permission.Id)
 }
@@ -51,6 +63,11 @@ func (a *App) SessionHasPermissionToTeam(session model.Session, teamID string, p
 	}
 	if session.IsUnrestricted() {
 		return true
+	}
+	if astrictauth.IsManagedPermission(permission.Id) {
+		if allowed, handled := a.astrictPermissionDecision(session, permission); handled {
+			return allowed
+		}
 	}
 
 	teamMember := session.GetTeamByTeamId(teamID)

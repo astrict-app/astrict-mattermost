@@ -13,9 +13,12 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"strings"
+
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 	"github.com/mattermost/mattermost/server/v8/channels/app/platform"
 	"github.com/mattermost/mattermost/server/v8/channels/app/users"
 	"github.com/mattermost/mattermost/server/v8/channels/store"
@@ -92,6 +95,11 @@ func (a *App) GetSession(token string) (*model.Session, *model.AppError) {
 	// Create a context as GetSession is used in a lot of places where no context is current present.
 	// Once more of the codebase is migrated to use a context, GetSession should accept one.
 	rctx := request.EmptyContext(a.Log())
+
+	if a.AstrictAuthEnabled() && strings.HasPrefix(token, astrictauth.SessionTokenPrefix) {
+		astrictUserID := strings.TrimPrefix(token, astrictauth.SessionTokenPrefix)
+		return a.AstrictSessionFromUserID(rctx, astrictUserID, "", true)
+	}
 
 	var session *model.Session
 	// We intentionally skip the error check here, we only want to check if the token is valid.

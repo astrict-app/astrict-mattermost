@@ -3,14 +3,22 @@
 
 import React from 'react';
 import {FormattedMessage} from 'react-intl';
+import {useSelector} from 'react-redux';
 
 import {ExitToAppIcon} from '@mattermost/compass-icons/components';
+
+import {getConfig} from 'mattermost-redux/selectors/entities/general';
 
 import {emitUserLoggedOutEvent} from 'actions/global_actions';
 
 import * as Menu from 'components/menu';
 
 export default function UserAccountLogoutMenuItem() {
+    const config = useSelector(getConfig);
+    if (config.AstrictAuth === 'true') {
+        return null;
+    }
+
     function handleClick() {
         emitUserLoggedOutEvent();
     }

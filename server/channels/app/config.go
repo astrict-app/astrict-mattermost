@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/rand"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"reflect"
 	"strconv"
@@ -49,7 +50,11 @@ func (a *App) ReloadConfig() error {
 }
 
 func (a *App) ClientConfig() map[string]string {
-	return a.ch.srv.platform.ClientConfig()
+	cfg := a.ch.srv.platform.ClientConfig()
+	if !a.AstrictAuthEnabled() {
+		return cfg
+	}
+	return applyAstrictClientConfig(cfg)
 }
 
 func (a *App) ClientConfigHash() string {
@@ -57,7 +62,25 @@ func (a *App) ClientConfigHash() string {
 }
 
 func (a *App) LimitedClientConfig() map[string]string {
-	return a.ch.srv.platform.LimitedClientConfig()
+	cfg := a.ch.srv.platform.LimitedClientConfig()
+	if !a.AstrictAuthEnabled() {
+		return cfg
+	}
+	return applyAstrictClientConfig(cfg)
+}
+
+func applyAstrictClientConfig(src map[string]string) map[string]string {
+	out := maps.Clone(src)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out["AstrictAuth"] = "true"
+	out["EnableSignUpWithEmail"] = "false"
+	out["EnableSignInWithEmail"] = "false"
+	out["EnableSignInWithUsername"] = "false"
+	out["EnableUserCreation"] = "false"
+	out["EnableOpenServer"] = "false"
+	return out
 }
 
 func (a *App) AddConfigListener(listener func(*model.Config, *model.Config)) string {

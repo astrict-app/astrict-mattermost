@@ -317,34 +317,83 @@ export default class Root extends React.PureComponent<Props, State> {
                         path={'/error'}
                         component={ErrorPage}
                     />
-                    <HFRoute
-                        path={'/login'}
-                        component={Login}
-                    />
-                    <HFTRoute
-                        path={'/reset_password'}
-                        component={PasswordResetSendLink}
-                    />
-                    <HFTRoute
-                        path={'/reset_password_complete'}
-                        component={PasswordResetForm}
-                    />
-                    <HFRoute
-                        path={'/signup_user_complete'}
-                        component={Signup}
-                    />
-                    <HFRoute
-                        path={'/should_verify_email'}
-                        component={ShouldVerifyEmail}
-                    />
-                    <HFRoute
-                        path={'/do_verify_email'}
-                        component={DoVerifyEmail}
-                    />
-                    <HFTRoute
-                        path={'/claim'}
-                        component={ClaimController}
-                    />
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/login'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFRoute
+                            path={'/login'}
+                            component={Login}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/reset_password'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFTRoute
+                            path={'/reset_password'}
+                            component={PasswordResetSendLink}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/reset_password_complete'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFTRoute
+                            path={'/reset_password_complete'}
+                            component={PasswordResetForm}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/signup_user_complete'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFRoute
+                            path={'/signup_user_complete'}
+                            component={Signup}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/should_verify_email'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFRoute
+                            path={'/should_verify_email'}
+                            component={ShouldVerifyEmail}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/do_verify_email'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFRoute
+                            path={'/do_verify_email'}
+                            component={DoVerifyEmail}
+                        />
+                    )}
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/claim'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <HFTRoute
+                            path={'/claim'}
+                            component={ClaimController}
+                        />
+                    )}
                     <LoggedInRoute
                         path={'/terms_of_service'}
                         component={TermsOfService}
@@ -386,10 +435,17 @@ export default class Root extends React.PureComponent<Props, State> {
                         path={'/create_team'}
                         component={CreateTeam}
                     />
-                    <LoggedInRoute
-                        path={'/mfa'}
-                        component={Mfa}
-                    />
+                    {this.props.astrictAuth ? (
+                        <Redirect
+                            from={'/mfa'}
+                            to={'/'}
+                        />
+                    ) : (
+                        <LoggedInRoute
+                            path={'/mfa'}
+                            component={Mfa}
+                        />
+                    )}
                     <LoggedInRoute
                         path={'/preparing-workspace'}
                         component={PreparingWorkspace}
