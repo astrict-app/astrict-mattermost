@@ -27,8 +27,13 @@ export const getMySystemRoles: (state: GlobalState) => Set<string> = getMySystem
 export const getRoles: (state: GlobalState) => Record<string, Role> = getRolesInternal;
 export const haveISystemPermission: (state: GlobalState, options: PermissionsOptions) => boolean = (state, options) => {
     const config = state.entities?.general?.config;
-    if (config?.AstrictAuth === 'true' && (options.permission === Permissions.INVITE_USER || options.permission === Permissions.ADD_USER_TO_TEAM)) {
-        return config.AstrictCanInvite === 'true';
+    if (config?.AstrictAuth === 'true') {
+        if (options.permission === Permissions.INVITE_GUEST) {
+            return false;
+        }
+        if (options.permission === Permissions.INVITE_USER || options.permission === Permissions.ADD_USER_TO_TEAM) {
+            return config.AstrictCanInvite === 'true';
+        }
     }
     return haveISystemPermissionInternal(state, options);
 };
@@ -183,8 +188,13 @@ export const getMyPermissionsByChannel = createSelector(
 
 export function haveITeamPermission(state: GlobalState, teamId: string | undefined, permission: string) {
     const config = state.entities?.general?.config;
-    if (config?.AstrictAuth === 'true' && (permission === Permissions.INVITE_USER || permission === Permissions.ADD_USER_TO_TEAM)) {
-        return config.AstrictCanInvite === 'true';
+    if (config?.AstrictAuth === 'true') {
+        if (permission === Permissions.INVITE_GUEST) {
+            return false;
+        }
+        if (permission === Permissions.INVITE_USER || permission === Permissions.ADD_USER_TO_TEAM) {
+            return config.AstrictCanInvite === 'true';
+        }
     }
     if (getMySystemPermissions(state).has(permission)) {
         return true;

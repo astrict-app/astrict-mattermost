@@ -26,8 +26,9 @@ const (
 )
 
 type cachedAstrictSession struct {
-	session   *model.Session
-	expiresAt time.Time
+	session         *model.Session
+	hasCapabilities bool
+	expiresAt       time.Time
 }
 
 var (
@@ -102,13 +103,17 @@ func (a *App) AstrictSessionFromUserID(
 		return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "invalid Astrict user id", http.StatusUnauthorized)
 	}
 
+	hasAssertion := strings.TrimSpace(actingUserAssertion) != ""
+
 	// Fast path: reuse recently resolved session for normal HTTP requests so parallel
 	// browser page-load calls do not stampede Postgres and the Astrict workload API.
+	// Never serve a capability-less (WebSocket) cache entry to an HTTP request that
+	// carries an acting-user assertion.
 	if !verifyMembership {
 		astrictSessionCacheMu.RLock()
 		entry, ok := astrictSessionCache[astrictUserID]
 		astrictSessionCacheMu.RUnlock()
-		if ok && time.Now().Before(entry.expiresAt) {
+		if ok && time.Now().Before(entry.expiresAt) && (!hasAssertion || entry.hasCapabilities) {
 			return cloneAstrictSession(entry.session, astrictSessionID), nil
 		}
 	}
@@ -122,7 +127,7 @@ func (a *App) AstrictSessionFromUserID(
 		astrictSessionCacheMu.RLock()
 		entry, ok := astrictSessionCache[astrictUserID]
 		astrictSessionCacheMu.RUnlock()
-		if ok && time.Now().Before(entry.expiresAt) {
+		if ok && time.Now().Before(entry.expiresAt) && (!hasAssertion || entry.hasCapabilities) {
 			return cloneAstrictSession(entry.session, astrictSessionID), nil
 		}
 	}
@@ -205,13 +210,26 @@ func (a *App) AstrictSessionFromUserID(
 	}
 
 	canInvite := "false"
-	if strings.TrimSpace(actingUserAssertion) != "" {
+	resolvedCaps := false
+	if hasAssertion {
 		caps, capErr := client.GetMembershipCapabilities(ctx, actingUserAssertion)
 		if capErr != nil {
 			a.Log().Warn("Failed to fetch Astrict membership capabilities", mlog.String("astrict_user_id", astrictUserID), mlog.Err(capErr))
-		} else if caps != nil && caps.CanManageProjectMembers {
-			canInvite = "true"
+		} else if caps != nil {
+			resolvedCaps = true
+			if caps.CanManageProjectMembers {
+				canInvite = "true"
+			}
 		}
+	} else {
+		// Preserve previously resolved invite capability during WebSocket re-validation.
+		astrictSessionCacheMu.RLock()
+		if prev, ok := astrictSessionCache[astrictUserID]; ok && prev.session != nil && prev.session.Props != nil {
+			if prevVal := prev.session.Props[astrictauth.SessionPropCanInvite]; prevVal != "" {
+				canInvite = prevVal
+			}
+		}
+		astrictSessionCacheMu.RUnlock()
 	}
 
 	now := model.GetMillis()
@@ -239,8 +257,9 @@ func (a *App) AstrictSessionFromUserID(
 
 	astrictSessionCacheMu.Lock()
 	astrictSessionCache[astrictUserID] = cachedAstrictSession{
-		session:   session.DeepCopy(),
-		expiresAt: time.Now().Add(astrictSessionCacheTTL),
+		session:         session.DeepCopy(),
+		hasCapabilities: resolvedCaps,
+		expiresAt:       time.Now().Add(astrictSessionCacheTTL),
 	}
 	astrictSessionCacheMu.Unlock()
 
