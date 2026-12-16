@@ -15,11 +15,51 @@ import (
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
 	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
+	"github.com/mattermost/mattermost/server/v8/channels/store"
 )
 
-const astrictSessionRefreshMillis = 60 * 1000
+const (
+	astrictSessionRefreshMillis = 60 * 1000
+	astrictSessionCacheTTL      = 30 * time.Second
+)
 
-var astrictProvisionMu sync.Mutex
+type cachedAstrictSession struct {
+	session   *model.Session
+	expiresAt time.Time
+}
+
+var (
+	astrictProvisionMu      sync.Mutex
+	astrictSessionCacheMu   sync.RWMutex
+	astrictSessionCache     = make(map[string]cachedAstrictSession)
+	astrictUserLocksMu      sync.Mutex
+	astrictUserLocks        = make(map[string]*sync.Mutex)
+)
+
+func astrictUserLock(astrictUserID string) *sync.Mutex {
+	astrictUserLocksMu.Lock()
+	defer astrictUserLocksMu.Unlock()
+	mu, ok := astrictUserLocks[astrictUserID]
+	if !ok {
+		mu = &sync.Mutex{}
+		astrictUserLocks[astrictUserID] = mu
+	}
+	return mu
+}
+
+func invalidateAstrictSessionCache(astrictUserID string) {
+	astrictSessionCacheMu.Lock()
+	delete(astrictSessionCache, astrictUserID)
+	astrictSessionCacheMu.Unlock()
+}
+
+func cloneAstrictSession(src *model.Session, astrictSessionID string) *model.Session {
+	cp := src.DeepCopy()
+	if sid := strings.TrimSpace(astrictSessionID); sid != "" {
+		cp.Id = sid
+	}
+	return cp
+}
 
 // AstrictAuthClient returns the server's Astrict workload API client (lazy-initialized from env).
 func (s *Server) AstrictAuthClient() *astrictauth.Client {
@@ -57,6 +97,31 @@ func (a *App) AstrictSessionFromUserID(
 		return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "invalid Astrict user id", http.StatusUnauthorized)
 	}
 
+	// Fast path: reuse recently resolved session for normal HTTP requests so parallel
+	// browser page-load calls do not stampede Postgres and the Astrict workload API.
+	if !verifyMembership {
+		astrictSessionCacheMu.RLock()
+		entry, ok := astrictSessionCache[astrictUserID]
+		astrictSessionCacheMu.RUnlock()
+		if ok && time.Now().Before(entry.expiresAt) {
+			return cloneAstrictSession(entry.session, astrictSessionID), nil
+		}
+	}
+
+	// Coalesce concurrent cache-miss resolutions for the same user.
+	userMu := astrictUserLock(astrictUserID)
+	userMu.Lock()
+	defer userMu.Unlock()
+
+	if !verifyMembership {
+		astrictSessionCacheMu.RLock()
+		entry, ok := astrictSessionCache[astrictUserID]
+		astrictSessionCacheMu.RUnlock()
+		if ok && time.Now().Before(entry.expiresAt) {
+			return cloneAstrictSession(entry.session, astrictSessionID), nil
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -66,6 +131,7 @@ func (a *App) AstrictSessionFromUserID(
 		member, err = client.GetMember(ctx, astrictUserID)
 		if errors.Is(err, astrictauth.ErrNotFound) {
 			client.InvalidateUser(astrictUserID)
+			invalidateAstrictSessionCache(astrictUserID)
 			if existing, nErr := a.Srv().Store().User().GetByAuth(&astrictUserID, astrictauth.AuthServiceName); nErr == nil && existing != nil && existing.DeleteAt == 0 {
 				_, _ = a.UpdateActive(rctx, existing, false)
 			}
@@ -78,6 +144,11 @@ func (a *App) AstrictSessionFromUserID(
 	}
 
 	user, nErr := a.Srv().Store().User().GetByAuth(&astrictUserID, astrictauth.AuthServiceName)
+	var nfErr *store.ErrNotFound
+	if nErr != nil && !errors.As(nErr, &nfErr) {
+		a.Log().Warn("Failed to look up Astrict user in store", mlog.String("astrict_user_id", astrictUserID), mlog.Err(nErr))
+		return nil, model.NewAppError("AstrictSessionFromUserID", "api.context.session_expired.app_error", nil, "database temporarily unavailable", http.StatusServiceUnavailable)
+	}
 	if nErr != nil || user == nil {
 		if member == nil {
 			var err error
@@ -149,6 +220,13 @@ func (a *App) AstrictSessionFromUserID(
 			astrictauth.SessionPropPermissions: astrictauth.SerializePermissions(perms),
 		},
 	}
+
+	astrictSessionCacheMu.Lock()
+	astrictSessionCache[astrictUserID] = cachedAstrictSession{
+		session:   session.DeepCopy(),
+		expiresAt: time.Now().Add(astrictSessionCacheTTL),
+	}
+	astrictSessionCacheMu.Unlock()
 
 	return session, nil
 }
@@ -358,6 +436,7 @@ func (s *Server) syncAstrictMembersOnce(ctx context.Context) {
 			}
 			if u.DeleteAt == 0 {
 				client.InvalidateUser(astrictID)
+				invalidateAstrictSessionCache(astrictID)
 				if _, dErr := a.UpdateActive(rctx, u, false); dErr != nil {
 					s.Log().Warn("Failed to deactivate removed Astrict member", mlog.String("user_id", u.Id), mlog.Err(dErr))
 				}

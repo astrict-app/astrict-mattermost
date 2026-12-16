@@ -211,6 +211,7 @@ var config = {
             description: 'Mattermost is an open source, self-hosted Slack-alternative',
             background_color: '#ffffff',
             inject: true,
+            crossorigin: 'use-credentials',
             ios: true,
             fingerprints: false,
             orientation: 'any',
