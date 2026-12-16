@@ -29,6 +29,10 @@ export MM_LOGSETTINGS_ENABLEFILE="${MM_LOGSETTINGS_ENABLEFILE:-false}"
 if [ -n "${DATABASE_URL:-}" ]; then
     export MM_SQLSETTINGS_DRIVERNAME="${MM_SQLSETTINGS_DRIVERNAME:-postgres}"
     export MM_SQLSETTINGS_DATASOURCE="${MM_SQLSETTINGS_DATASOURCE:-${DATABASE_URL}}"
+    # Match Astrict managed Postgres session pool (default_pool_size=2) so Go's
+    # database/sql pool never starves behind idle session connections.
+    export MM_SQLSETTINGS_MAXOPENCONNS="${MM_SQLSETTINGS_MAXOPENCONNS:-2}"
+    export MM_SQLSETTINGS_MAXIDLECONNS="${MM_SQLSETTINGS_MAXIDLECONNS:-2}"
     # Derive a deterministic 32-char AtRestEncryptKey when config.json is ephemeral
     # and the user did not supply one explicitly.
     if [ -z "${MM_SQLSETTINGS_ATRESTENCRYPTKEY:-}" ]; then
