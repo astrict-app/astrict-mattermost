@@ -41,17 +41,14 @@ services:
       - /my-chat/sql/default
       - /my-chat/object-storage/default
     env:
-      ASTRICT_AUTH_ENABLED: "true"
-      ASTRICT_DEFAULT_TEAM: "workspace"
-      ASTRICT_DEFAULT_TEAM_DISPLAY_NAME: "Workspace"
       MM_SERVICESETTINGS_SITEURL: "https://chat.astrict.app"
 ```
+
+> **Note:** Astrict reserves `ASTRICT_*` environment variables in `astrict.yaml`. `ASTRICT_AUTH_ENABLED=true`, `ASTRICT_DEFAULT_TEAM_NAME=workspace`, and `ASTRICT_DEFAULT_TEAM_DISPLAY_NAME=Workspace` are already built in as defaults in `docker/entrypoint.sh`.
 
 ### `access.yaml`
 
 ```yaml
-version: 1
-
 permissions:
   - key: app.chat.admin
     description: Full Mattermost System Admin access (System Console, settings, integrations)
@@ -63,16 +60,19 @@ permissions:
     description: Manage, rename, archive, and delete channels
 
 roles:
-  admin:
+  - key: chat-admin
+    name: Chat Admin
     permissions:
       - app.chat.admin
       - app.chat.team.create
       - app.chat.channel.create
       - app.chat.channel.manage
-  member:
+  - key: chat-member
+    name: Chat Member
     permissions:
       - app.chat.channel.create
-  viewer:
+  - key: chat-viewer
+    name: Chat Viewer
     permissions: []
 ```
 
