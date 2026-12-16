@@ -15,20 +15,21 @@ When `ASTRICT_AUTH_ENABLED=true`, Mattermost delegates all user identity, login,
 
 ### `astrict.yaml`
 
+Replace `chat.astrict.app` with your desired hostname and replace the `/<project>/...` secret paths with the SQL and object-storage credential paths shown under **Storage → Credentials** in your Astrict project:
+
 ```yaml
 version: 1
 
 services:
   chat:
+    kind: web
     image: registry.astrict.dev/astrict/mattermost:v12.2.0-astrict.1
     port: 8065
+    health: /api/v4/system/ping
+    routes:
+      - https://chat.astrict.app
     public: false
     max_replicas: 1
-    cpu: "1000m"
-    memory: "1Gi"
-    healthcheck:
-      path: /api/v4/system/ping
-      interval: 15s
     writable:
       - /mattermost/config
       - /mattermost/logs
@@ -36,21 +37,14 @@ services:
       - /mattermost/client/plugins
       - /mattermost/data
       - /tmp
+    secrets:
+      - /my-chat/sql/default
+      - /my-chat/object-storage/default
     env:
       ASTRICT_AUTH_ENABLED: "true"
       ASTRICT_DEFAULT_TEAM: "workspace"
       ASTRICT_DEFAULT_TEAM_DISPLAY_NAME: "Workspace"
-    databases:
-      - main
-    buckets:
-      - uploads
-
-databases:
-  main:
-    type: postgres
-
-buckets:
-  uploads: {}
+      MM_SERVICESETTINGS_SITEURL: "https://chat.astrict.app"
 ```
 
 ### `access.yaml`

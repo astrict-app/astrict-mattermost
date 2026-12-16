@@ -1,0 +1,11 @@
+.git
+.github
+e2e-tests
+docs
+api
+tools
+webapp/node_modules
+webapp/channels/dist
+server/go.work
+server/go.work.sum
+server/bin
