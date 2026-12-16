@@ -25,7 +25,13 @@ import {isSyncableSource} from 'mattermost-redux/utils/group_utils';
 export const getMySystemPermissions: (state: GlobalState) => Set<string> = getMySystemPermissionsInternal;
 export const getMySystemRoles: (state: GlobalState) => Set<string> = getMySystemRolesInternal;
 export const getRoles: (state: GlobalState) => Record<string, Role> = getRolesInternal;
-export const haveISystemPermission: (state: GlobalState, options: PermissionsOptions) => boolean = haveISystemPermissionInternal;
+export const haveISystemPermission: (state: GlobalState, options: PermissionsOptions) => boolean = (state, options) => {
+    const config = state.entities?.general?.config;
+    if (config?.AstrictAuth === 'true' && (options.permission === Permissions.INVITE_USER || options.permission === Permissions.ADD_USER_TO_TEAM)) {
+        return config.AstrictCanInvite === 'true';
+    }
+    return haveISystemPermissionInternal(state, options);
+};
 
 export const getGroupMemberships: (state: GlobalState) => Record<string, GroupMembership> = createSelector(
     'getGroupMemberships',
@@ -176,6 +182,10 @@ export const getMyPermissionsByChannel = createSelector(
 );
 
 export function haveITeamPermission(state: GlobalState, teamId: string | undefined, permission: string) {
+    const config = state.entities?.general?.config;
+    if (config?.AstrictAuth === 'true' && (permission === Permissions.INVITE_USER || permission === Permissions.ADD_USER_TO_TEAM)) {
+        return config.AstrictCanInvite === 'true';
+    }
     if (getMySystemPermissions(state).has(permission)) {
         return true;
     }

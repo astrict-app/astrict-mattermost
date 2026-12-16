@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
 	"github.com/mattermost/mattermost/server/public/shared/request"
@@ -29,11 +31,13 @@ type cachedAstrictSession struct {
 }
 
 var (
-	astrictProvisionMu      sync.Mutex
-	astrictSessionCacheMu   sync.RWMutex
-	astrictSessionCache     = make(map[string]cachedAstrictSession)
-	astrictUserLocksMu      sync.Mutex
-	astrictUserLocks        = make(map[string]*sync.Mutex)
+	astrictProvisionMu    sync.Mutex
+	astrictSessionCacheMu sync.RWMutex
+	astrictSessionCache   = make(map[string]cachedAstrictSession)
+	astrictUserLocksMu    sync.Mutex
+	astrictUserLocks      = make(map[string]*sync.Mutex)
+	astrictOnDemandSyncMu sync.Mutex
+	astrictLastSyncAt     time.Time
 )
 
 func astrictUserLock(astrictUserID string) *sync.Mutex {
@@ -86,6 +90,7 @@ func (a *App) AstrictSessionFromUserID(
 	rctx request.CTX,
 	astrictUserID string,
 	astrictSessionID string,
+	actingUserAssertion string,
 	verifyMembership bool,
 ) (*model.Session, *model.AppError) {
 	client := a.Srv().AstrictAuthClient()
@@ -199,6 +204,16 @@ func (a *App) AstrictSessionFromUserID(
 		}
 	}
 
+	canInvite := "false"
+	if strings.TrimSpace(actingUserAssertion) != "" {
+		caps, capErr := client.GetMembershipCapabilities(ctx, actingUserAssertion)
+		if capErr != nil {
+			a.Log().Warn("Failed to fetch Astrict membership capabilities", mlog.String("astrict_user_id", astrictUserID), mlog.Err(capErr))
+		} else if caps != nil && caps.CanManageProjectMembers {
+			canInvite = "true"
+		}
+	}
+
 	now := model.GetMillis()
 	sessionID := strings.TrimSpace(astrictSessionID)
 	if sessionID == "" {
@@ -218,6 +233,7 @@ func (a *App) AstrictSessionFromUserID(
 		Props: model.StringMap{
 			astrictauth.SessionPropUserID:      astrictUserID,
 			astrictauth.SessionPropPermissions: astrictauth.SerializePermissions(perms),
+			astrictauth.SessionPropCanInvite:   canInvite,
 		},
 	}
 
@@ -382,6 +398,81 @@ func (s *Server) StopAstrictMemberSync() {
 		s.astrictSyncCancel()
 		s.astrictSyncCancel = nil
 	}
+}
+
+// SyncAstrictMembersNow triggers a rate-limited on-demand sync against Astrict's
+// GET /workload/v1/members so Mattermost's member lists reflect fresh project membership.
+func (a *App) SyncAstrictMembersNow(ctx context.Context) {
+	if !a.AstrictAuthEnabled() {
+		return
+	}
+	astrictOnDemandSyncMu.Lock()
+	if time.Since(astrictLastSyncAt) < 10*time.Second {
+		astrictOnDemandSyncMu.Unlock()
+		return
+	}
+	astrictLastSyncAt = time.Now()
+	astrictOnDemandSyncMu.Unlock()
+
+	a.Srv().syncAstrictMembersOnce(ctx)
+}
+
+// InviteAstrictMembersByEmail invites or adds each email to the Astrict project via
+// POST /workload/v1/members on behalf of the acting user. If Astrict immediately adds
+// an existing organization member, the user is upserted in Mattermost and joined to teamID.
+func (a *App) InviteAstrictMembersByEmail(
+	rctx request.CTX,
+	actingUserAssertion string,
+	teamID string,
+	emails []string,
+) []*model.EmailInviteWithError {
+	client := a.Srv().AstrictAuthClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	results := make([]*model.EmailInviteWithError, 0, len(emails))
+	for _, rawEmail := range emails {
+		email := model.NormalizeEmail(rawEmail)
+		if email == "" {
+			continue
+		}
+		res, status, errMsg, err := client.AddOrInviteMemberByEmail(ctx, actingUserAssertion, email, uuid.NewString())
+		if err != nil {
+			a.Log().Warn("Astrict member invitation request failed", mlog.String("email", email), mlog.Err(err))
+			results = append(results, &model.EmailInviteWithError{
+				Email: email,
+				Error: model.NewAppError("InviteAstrictMembersByEmail", "api.team.invite_members.astrict_error", nil, errMsg, http.StatusServiceUnavailable),
+			})
+			continue
+		}
+		if errMsg != "" {
+			results = append(results, &model.EmailInviteWithError{
+				Email: email,
+				Error: model.NewAppError("InviteAstrictMembersByEmail", "api.team.invite_members.astrict_error", nil, errMsg, status),
+			})
+			continue
+		}
+
+		// If Astrict immediately added an existing organization member, sync them into Mattermost now.
+		if res != nil && res.UserID != nil && astrictauth.IsValidUUID(*res.UserID) {
+			if member, mErr := client.GetMember(ctx, *res.UserID); mErr == nil && member != nil {
+				if user, uErr := a.upsertAstrictUser(rctx, member); uErr == nil && user != nil {
+					if teamID != "" {
+						_, _, _ = a.AddUserToTeam(rctx, teamID, user.Id, "")
+					}
+					if defTeam, tErr := a.ensureAstrictDefaultTeam(rctx, user.Id); tErr == nil && defTeam != nil && defTeam.Id != teamID {
+						_, _, _ = a.AddUserToTeam(rctx, defTeam.Id, user.Id, "")
+					}
+				}
+			}
+		}
+
+		results = append(results, &model.EmailInviteWithError{
+			Email: email,
+			Error: nil,
+		})
+	}
+	return results
 }
 
 func (s *Server) syncAstrictMembersOnce(ctx context.Context) {

@@ -5,6 +5,7 @@ import classNames from 'classnames';
 import React, {useEffect, useMemo} from 'react';
 import {Modal} from 'react-bootstrap';
 import {FormattedMessage, defineMessages, useIntl} from 'react-intl';
+import {useSelector} from 'react-redux';
 
 import {CheckIcon, CloseIcon, LinkVariantIcon} from '@mattermost/compass-icons/components';
 import {Button} from '@mattermost/compass-ui/components/button';
@@ -16,6 +17,7 @@ import type {LockProfileFieldsSetting} from '@mattermost/types/config';
 import type {MemberInviteProfile, Team} from '@mattermost/types/teams';
 import type {UserProfile} from '@mattermost/types/users';
 
+import {getConfig} from 'mattermost-redux/selectors/entities/general';
 import deepFreeze from 'mattermost-redux/utils/deep_freeze';
 
 import AlertBanner from 'components/alert_banner';
@@ -95,11 +97,13 @@ export type Props = InviteState & {
 };
 
 export default function InviteView(props: Props) {
+    const isAstrictAuth = useSelector(getConfig)?.AstrictAuth === 'true';
+
     useEffect(() => {
-        if (!props.currentTeam.invite_id) {
+        if (!isAstrictAuth && !props.currentTeam.invite_id) {
             props.regenerateTeamInviteId(props.currentTeam.id);
         }
-    }, [props.currentTeam.id, props.currentTeam.invite_id, props.regenerateTeamInviteId]);
+    }, [isAstrictAuth, props.currentTeam.id, props.currentTeam.invite_id, props.regenerateTeamInviteId]);
 
     const {formatMessage} = useIntl();
 
@@ -414,7 +418,7 @@ export default function InviteView(props: Props) {
                         )}
                     </span>
                 )}
-                {props.inviteType === InviteType.MEMBER && copyButton}
+                {props.inviteType === InviteType.MEMBER && !isAstrictAuth && copyButton}
                 <Button
                     disabled={!isInviteValid}
                     onClick={props.invite}

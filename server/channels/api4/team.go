@@ -14,6 +14,7 @@ import (
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 )
 
 const (
@@ -599,6 +600,10 @@ func updateTeamPrivacy(c *Context, w http.ResponseWriter, r *http.Request) {
 }
 
 func regenerateTeamInviteId(c *Context, w http.ResponseWriter, r *http.Request) {
+	if c.App.AstrictAuthEnabled() {
+		c.Err = model.NewAppError("regenerateTeamInviteId", "api.team.invite_link.disabled.app_error", nil, "Team invite links are disabled when Astrict authentication is enabled", http.StatusForbidden)
+		return
+	}
 	c.RequireTeamId()
 	if c.Err != nil {
 		return
@@ -778,6 +783,9 @@ func getTeamMember(c *Context, w http.ResponseWriter, r *http.Request) {
 }
 
 func getTeamMembers(c *Context, w http.ResponseWriter, r *http.Request) {
+	if c.App.AstrictAuthEnabled() {
+		c.App.SyncAstrictMembersNow(r.Context())
+	}
 	c.RequireTeamId()
 	if c.Err != nil {
 		return
@@ -1665,6 +1673,31 @@ func inviteUsersToTeam(c *Context, w http.ResponseWriter, r *http.Request) {
 		auditRec.AddMeta("channels", memberInvite.ChannelIds)
 	}
 
+	if c.App.AstrictAuthEnabled() {
+		actingAssertion := strings.TrimSpace(r.Header.Get(astrictauth.HeaderUserAssertion))
+		invitesWithError := c.App.InviteAstrictMembersByEmail(c.AppContext, actingAssertion, c.Params.TeamId, emailList)
+		if graceful {
+			js, mErr := json.Marshal(invitesWithError)
+			if mErr != nil {
+				c.Err = model.NewAppError("inviteUsersToTeam", "api.marshal_error", nil, "", http.StatusInternalServerError).Wrap(mErr)
+				return
+			}
+			if _, wErr := w.Write(js); wErr != nil {
+				c.Logger.Warn("Error while writing response", mlog.Err(wErr))
+			}
+		} else {
+			for _, inv := range invitesWithError {
+				if inv.Error != nil {
+					c.Err = inv.Error
+					return
+				}
+			}
+			ReturnStatusOK(w)
+		}
+		auditRec.Success()
+		return
+	}
+
 	if graceful {
 		var invitesWithError []*model.EmailInviteWithError
 		var appErr *model.AppError
@@ -1841,6 +1874,10 @@ func inviteGuestsToChannels(c *Context, w http.ResponseWriter, r *http.Request) 
 }
 
 func getInviteInfo(c *Context, w http.ResponseWriter, r *http.Request) {
+	if c.App.AstrictAuthEnabled() {
+		c.Err = model.NewAppError("getInviteInfo", "api.team.invite_link.disabled.app_error", nil, "Team invite links are disabled when Astrict authentication is enabled", http.StatusForbidden)
+		return
+	}
 	c.RequireInviteId()
 	if c.Err != nil {
 		return

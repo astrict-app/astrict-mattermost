@@ -98,7 +98,7 @@ func (a *App) GetSession(token string) (*model.Session, *model.AppError) {
 
 	if a.AstrictAuthEnabled() && strings.HasPrefix(token, astrictauth.SessionTokenPrefix) {
 		astrictUserID := strings.TrimPrefix(token, astrictauth.SessionTokenPrefix)
-		return a.AstrictSessionFromUserID(rctx, astrictUserID, "", true)
+		return a.AstrictSessionFromUserID(rctx, astrictUserID, "", "", true)
 	}
 
 	var session *model.Session

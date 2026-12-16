@@ -17,6 +17,7 @@ import (
 
 	"github.com/mattermost/mattermost/server/public/model"
 	"github.com/mattermost/mattermost/server/public/shared/mlog"
+	"github.com/mattermost/mattermost/server/v8/channels/app/astrictauth"
 	"github.com/mattermost/mattermost/server/v8/channels/utils"
 	"github.com/mattermost/mattermost/server/v8/platform/shared/mail"
 )
@@ -50,7 +51,7 @@ func (a *App) ReloadConfig() error {
 }
 
 func (a *App) ClientConfig() map[string]string {
-	return a.ApplyAstrictClientConfig(a.ch.srv.platform.ClientConfig())
+	return a.ApplyAstrictClientConfig(a.ch.srv.platform.ClientConfig(), nil)
 }
 
 func (a *App) ClientConfigHash() string {
@@ -58,12 +59,12 @@ func (a *App) ClientConfigHash() string {
 }
 
 func (a *App) LimitedClientConfig() map[string]string {
-	return a.ApplyAstrictClientConfig(a.ch.srv.platform.LimitedClientConfig())
+	return a.ApplyAstrictClientConfig(a.ch.srv.platform.LimitedClientConfig(), nil)
 }
 
 // ApplyAstrictClientConfig injects AstrictAuth flags into a client config map when
 // Astrict Forward Auth is enabled.
-func (a *App) ApplyAstrictClientConfig(src map[string]string) map[string]string {
+func (a *App) ApplyAstrictClientConfig(src map[string]string, session *model.Session) map[string]string {
 	if !a.AstrictAuthEnabled() {
 		return src
 	}
@@ -71,7 +72,13 @@ func (a *App) ApplyAstrictClientConfig(src map[string]string) map[string]string 
 	if out == nil {
 		out = map[string]string{}
 	}
+	canInvite := "false"
+	if session != nil && session.Props != nil && session.Props[astrictauth.SessionPropCanInvite] == "true" {
+		canInvite = "true"
+	}
 	out["AstrictAuth"] = "true"
+	out["AstrictCanInvite"] = canInvite
+	out["EnableEmailInvitations"] = "true"
 	out["NoAccounts"] = "false"
 	out["EnableDesktopLandingPage"] = "false"
 	out["EnableSignUpWithEmail"] = "false"

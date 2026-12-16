@@ -865,6 +865,9 @@ func getUsersByGroupChannelIds(c *Context, w http.ResponseWriter, r *http.Reques
 }
 
 func getUsers(c *Context, w http.ResponseWriter, r *http.Request) {
+	if c.App.AstrictAuthEnabled() {
+		c.App.SyncAstrictMembersNow(r.Context())
+	}
 	var (
 		query              = r.URL.Query()
 		inTeamId           = query.Get("in_team")

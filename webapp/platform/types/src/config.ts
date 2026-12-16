@@ -17,6 +17,7 @@ export type ClientConfig = {
     AppDownloadLink: string;
     AppsPluginEnabled: string;
     AstrictAuth?: string;
+    AstrictCanInvite?: string;
     AsymmetricSigningPublicKey: string;
     AvailableLocales: string;
     BannerColor: string;

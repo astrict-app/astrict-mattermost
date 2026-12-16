@@ -264,6 +264,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				c.AppContext,
 				astrictUserID,
 				r.Header.Get(astrictauth.HeaderSessionID),
+				r.Header.Get(astrictauth.HeaderUserAssertion),
 				false,
 			)
 			if err != nil {

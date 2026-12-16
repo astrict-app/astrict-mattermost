@@ -20,6 +20,9 @@ func (a *App) astrictPermissionDecision(session model.Session, permission *model
 	if !a.AstrictAuthEnabled() || session.Props == nil || session.Props[astrictauth.SessionPropUserID] == "" {
 		return false, false
 	}
+	if permission.Id == model.PermissionInviteUser.Id || permission.Id == model.PermissionAddUserToTeam.Id {
+		return session.Props[astrictauth.SessionPropCanInvite] == "true", true
+	}
 	perms := astrictauth.ParsePermissions(session.Props[astrictauth.SessionPropPermissions])
 	return astrictauth.AllowsPermission(perms, permission.Id)
 }
@@ -64,10 +67,8 @@ func (a *App) SessionHasPermissionToTeam(session model.Session, teamID string, p
 	if session.IsUnrestricted() {
 		return true
 	}
-	if astrictauth.IsManagedPermission(permission.Id) {
-		if allowed, handled := a.astrictPermissionDecision(session, permission); handled {
-			return allowed
-		}
+	if allowed, handled := a.astrictPermissionDecision(session, permission); handled {
+		return allowed
 	}
 
 	teamMember := session.GetTeamByTeamId(teamID)

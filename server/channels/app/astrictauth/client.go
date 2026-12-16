@@ -4,6 +4,7 @@
 package astrictauth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,9 @@ const (
 	// SessionPropPermissions stores the serialized Astrict app.* permissions on synthetic sessions.
 	SessionPropPermissions = "astrict_perms"
 
+	// SessionPropCanInvite records whether the acting user can manage/invite Astrict project members.
+	SessionPropCanInvite = "astrict_can_invite"
+
 	// HeaderAuthType is injected by Astrict Forward Auth.
 	HeaderAuthType = "X-Astrict-Auth-Type"
 
@@ -40,6 +44,12 @@ const (
 
 	// HeaderSessionID is injected by Astrict Forward Auth for session requests.
 	HeaderSessionID = "X-Astrict-Session-Id"
+
+	// HeaderUserAssertion is the signed acting-user assertion injected by Astrict Forward Auth.
+	HeaderUserAssertion = "X-Astrict-User-Assertion"
+
+	// HeaderActingUser is the header expected by Astrict's /workload/v1 endpoints for acting-user calls.
+	HeaderActingUser = "X-Astrict-Acting-User"
 
 	defaultCacheTTL     = 30 * time.Second
 	defaultSyncInterval = 60 * time.Second
@@ -140,6 +150,20 @@ type AccessGrant struct {
 	Source      string     `json:"source"`
 	SourceLabel string     `json:"source_label"`
 	ValidUntil  *time.Time `json:"valid_until"`
+}
+
+// MembershipCapabilities is returned by GET /workload/v1/membership-capabilities.
+type MembershipCapabilities struct {
+	CanManageProjectMembers      bool `json:"can_manage_project_members"`
+	CanInviteOrganizationMembers bool `json:"can_invite_organization_members"`
+}
+
+// MembershipResult is returned by POST /workload/v1/members.
+type MembershipResult struct {
+	Result       string  `json:"result"`
+	UserID       *string `json:"user_id"`
+	Email        *string `json:"email"`
+	InvitationID *string `json:"invitation_id"`
 }
 
 type cachedPerms struct {
@@ -299,16 +323,109 @@ func (c *Client) GetUserPermissions(ctx context.Context, userID string) (map[str
 	return clonePerms(perms), nil
 }
 
+// GetMembershipCapabilities queries GET /workload/v1/membership-capabilities for the acting user.
+// Non-organization members or missing assertions safely return false capabilities without error.
+func (c *Client) GetMembershipCapabilities(ctx context.Context, actingUserAssertion string) (*MembershipCapabilities, error) {
+	if !c.Configured() {
+		return nil, ErrUnavailable
+	}
+	actingUserAssertion = strings.TrimSpace(actingUserAssertion)
+	if actingUserAssertion == "" {
+		return &MembershipCapabilities{}, nil
+	}
+
+	endpoint := fmt.Sprintf("%s/membership-capabilities", c.cfg.APIURL)
+	var caps MembershipCapabilities
+	status, err := c.doJSON(ctx, http.MethodGet, endpoint, nil, map[string]string{
+		HeaderActingUser: actingUserAssertion,
+	}, &caps)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return &MembershipCapabilities{}, nil
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, status)
+	}
+	return &caps, nil
+}
+
+// AddOrInviteMemberByEmail calls POST /workload/v1/members on behalf of the acting user
+// to add an existing org member to the project or send an Astrict project invitation email.
+func (c *Client) AddOrInviteMemberByEmail(ctx context.Context, actingUserAssertion, email, idempotencyKey string) (*MembershipResult, int, string, error) {
+	if !c.Configured() {
+		return nil, http.StatusServiceUnavailable, "Astrict workload API is unavailable", ErrUnavailable
+	}
+	actingUserAssertion = strings.TrimSpace(actingUserAssertion)
+	if actingUserAssertion == "" {
+		return nil, http.StatusForbidden, "Missing Astrict acting user assertion", nil
+	}
+	payload, err := json.Marshal(map[string]string{
+		"email": strings.ToLower(strings.TrimSpace(email)),
+	})
+	if err != nil {
+		return nil, http.StatusBadRequest, "Invalid email", err
+	}
+	endpoint := fmt.Sprintf("%s/members", c.cfg.APIURL)
+	var result MembershipResult
+	var errBody string
+	status, err := c.doJSONWithErrorBody(ctx, http.MethodPost, endpoint, payload, map[string]string{
+		HeaderActingUser:  actingUserAssertion,
+		"Idempotency-Key": idempotencyKey,
+		"Content-Type":    "application/json",
+	}, &result, &errBody)
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "Astrict invitation service unavailable", err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		msg := extractAstrictErrorMessage(errBody, status)
+		return nil, status, msg, nil
+	}
+	return &result, status, "", nil
+}
+
+func extractAstrictErrorMessage(body string, status int) string {
+	var parsed struct {
+		Error  string `json:"error"`
+		Detail any    `json:"detail"`
+	}
+	if err := json.Unmarshal([]byte(body), &parsed); err == nil {
+		if s := strings.TrimSpace(parsed.Error); s != "" {
+			return s
+		}
+		if s, ok := parsed.Detail.(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return fmt.Sprintf("Astrict invitation failed (HTTP %d)", status)
+}
+
 func (c *Client) getJSON(ctx context.Context, endpoint string, out any) (int, error) {
+	return c.doJSON(ctx, http.MethodGet, endpoint, nil, nil, out)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, endpoint string, body []byte, extraHeaders map[string]string, out any) (int, error) {
+	return c.doJSONWithErrorBody(ctx, method, endpoint, body, extraHeaders, out, nil)
+}
+
+func (c *Client) doJSONWithErrorBody(ctx context.Context, method, endpoint string, body []byte, extraHeaders map[string]string, out any, errBody *string) (int, error) {
 	var resp *http.Response
 	var err error
 	for attempt := range 2 {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		var bodyReader io.Reader
+		if len(body) > 0 {
+			bodyReader = bytes.NewReader(body)
+		}
+		req, reqErr := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
 		if reqErr != nil {
 			return 0, fmt.Errorf("%w: %v", ErrUnavailable, reqErr)
 		}
 		req.Header.Set("Authorization", "Bearer "+c.cfg.WorkloadToken)
 		req.Header.Set("Accept", "application/json")
+		for k, v := range extraHeaders {
+			req.Header.Set(k, v)
+		}
 
 		resp, err = c.httpClient.Do(req)
 		if err == nil {
@@ -321,12 +438,17 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, out any) (int, er
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if errBody != nil {
+			*errBody = string(raw)
+		}
 		return resp.StatusCode, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return resp.StatusCode, fmt.Errorf("%w: decode error: %v", ErrUnavailable, err)
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("%w: decode error: %v", ErrUnavailable, err)
+		}
 	}
 	return resp.StatusCode, nil
 }

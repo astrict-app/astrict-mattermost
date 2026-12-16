@@ -68,17 +68,19 @@ export function mapStateToProps(state: GlobalState, props: OwnProps) {
         }
         return haveIChannelPermission(state, currentTeam?.id, channel.id, Permissions.MANAGE_PUBLIC_CHANNEL_MEMBERS);
     });
+    const isAstrictAuth = config.AstrictAuth === 'true';
+    const astrictCanInvite = config.AstrictCanInvite === 'true';
     const guestAccountsEnabled = config.EnableGuestAccounts === 'true';
-    const emailInvitationsEnabled = config.EnableEmailInvitations === 'true';
+    const emailInvitationsEnabled = isAstrictAuth ? astrictCanInvite : config.EnableEmailInvitations === 'true';
     const lockProfileFieldsForEmailUsers = normalizeLockProfileFieldsSetting(config.LockProfileFieldsForEmailUsers);
     const isEnterpriseReady = config.BuildEnterpriseReady === 'true';
     const isGroupConstrained = Boolean(currentTeam?.group_constrained);
-    const calculatedCanInviteGuests = !isGroupConstrained && isEnterpriseReady && guestAccountsEnabled && haveICurrentTeamPermission(state, Permissions.INVITE_GUEST);
+    const calculatedCanInviteGuests = !isAstrictAuth && !isGroupConstrained && isEnterpriseReady && guestAccountsEnabled && haveICurrentTeamPermission(state, Permissions.INVITE_GUEST);
     const canInviteGuests = props.canInviteGuests === undefined ? calculatedCanInviteGuests : (calculatedCanInviteGuests && props.canInviteGuests);
 
     const isCloud = license.Cloud === 'true';
 
-    const canAddUsers = haveICurrentTeamPermission(state, Permissions.ADD_USER_TO_TEAM);
+    const canAddUsers = isAstrictAuth ? astrictCanInvite : haveICurrentTeamPermission(state, Permissions.ADD_USER_TO_TEAM);
 
     const guestMagicLinkEnabled = config.EnableGuestMagicLink === 'true';
     const canInviteGuestsWithMagicLink = canInviteGuests && guestMagicLinkEnabled;
